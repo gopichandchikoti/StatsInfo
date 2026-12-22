@@ -57,7 +57,8 @@ public sealed class NetworkMetricsSource : IMetricSource
             sent += stats.BytesSent;
         }
         string identity = string.Join(";", chosen.Select(n => n.Id).Order());
-        var delta = _delta.Update(identity, received, sent, (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency);
+        var delta = _delta.Update(identity, received, sent, (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency,
+            MaxGapSeconds(settings));
         var result = new List<MetricSample>
         {
             MetricSample.State("network.adapter", string.Join(" + ", chosen.Select(n => n.Name)),
@@ -78,6 +79,10 @@ public sealed class NetworkMetricsSource : IMetricSource
         if (requested.Any(id => id.StartsWith("wifi."))) result.AddRange(WifiReader.Read(chosen));
         return Task.FromResult<IReadOnlyList<MetricSample>>(result);
     }
+
+    /// <summary>The longest gap that is still normal sampling, not sleep, for the chosen interval.</summary>
+    public static double MaxGapSeconds(AppSettings settings) => Math.Max(30,
+        settings.CategoryIntervals.GetValueOrDefault("Network", settings.UpdateIntervalMs) / 1000.0 * 2);
 
     private static NetworkInterface[] Select(NetworkInterface[] candidates, string id)
     {

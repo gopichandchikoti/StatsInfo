@@ -86,6 +86,13 @@ public partial class MainWindow
         _userHidden = !_userHidden;
         if (_userHidden) Hide(); else Show();
     }
+    /// <summary>Someone started StatsInfo again: show the running copy, including when it was hidden to the tray.</summary>
+    public void ShowAgain()
+    {
+        _userHidden = false;
+        Show();
+        ShowSettings();
+    }
     public void RecoverOverlay()
     {
         var s = _viewModel.Settings.Settings;

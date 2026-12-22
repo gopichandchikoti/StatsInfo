@@ -16,20 +16,27 @@ public sealed class HistoryStore
     public void Restore(MetricHistory history, AppSettings settings)
     {
         if (!settings.PersistHistory || !Directory.Exists(_directory)) return;
+        var cutoff = DateTimeOffset.UtcNow.AddSeconds(-settings.HistorySeconds);
+        // Each file is a rolling snapshot, so just after midnight both days hold the same recent samples.
+        foreach (var sample in Files().Order().TakeLast(2).SelectMany(ReadSnapshot)
+            .Where(s => s is { Id: not null, Unit: not null, Source: not null } &&
+                Enum.IsDefined(s.Quality) && MetricRegistry.ById.ContainsKey(s.Id) && s.SampledAt >= cutoff)
+            .DistinctBy(s => (s.Id, s.SampledAt)).OrderBy(s => s.SampledAt))
+            history.Add(sample);
+    }
+
+    private MetricSample[] ReadSnapshot(string path)
+    {
         try
         {
-            var cutoff = DateTimeOffset.UtcNow.AddSeconds(-settings.HistorySeconds);
-            foreach (string path in Files().Order().TakeLast(2))
-            {
-                if (new FileInfo(path).Length > 32 * 1024 * 1024) continue;
-                var samples = JsonSerializer.Deserialize<MetricSample[]>(File.ReadAllText(path)) ?? [];
-                foreach (var sample in samples.Where(s => s is { Id: not null, Unit: not null, Source: not null } &&
-                    Enum.IsDefined(s.Quality) && MetricRegistry.ById.ContainsKey(s.Id) && s.SampledAt >= cutoff))
-                    history.Add(sample);
-            }
+            if (new FileInfo(path).Length > 32 * 1024 * 1024) return [];
+            return JsonSerializer.Deserialize<MetricSample[]>(File.ReadAllText(path)) ?? [];
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        { Error = $"History restore failed ({ex.GetType().Name})."; }
+        {
+            Error = $"History restore failed ({ex.GetType().Name}).";
+            return [];
+        }
     }
 
     public void Save(MetricHistory history, AppSettings settings, bool force = false)

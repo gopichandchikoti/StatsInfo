@@ -52,9 +52,13 @@ public sealed class MetricHistory
             builder.AppendLine(string.Join(",", new[] { s.Id, s.SampledAt.ToString("O"),
                 s.Value?.ToString("R", CultureInfo.InvariantCulture) ?? "", s.Unit,
                 JsonNamingPolicy.SnakeCaseLower.ConvertName(s.Quality.ToString()),
-                s.Source, s.Reason ?? "", s.Text ?? "", s.Values == null ? "" : JsonSerializer.Serialize(s.Values) }.Select(Csv)));
+                PlainText(s.Source), PlainText(s.Reason), PlainText(s.Text), s.Values == null ? "" : JsonSerializer.Serialize(s.Values) }.Select(Csv)));
         await File.WriteAllTextAsync(path, builder.ToString(), token);
     }
+
+    // Process and device names come from other software; a spreadsheet must not run them as formulas.
+    private static string PlainText(string? value) => value is ['=' or '+' or '-' or '@' or '\t' or '\r', ..]
+        ? "'" + value : value ?? "";
 
     private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
 }

@@ -25,6 +25,7 @@ public partial class SettingsViewModel
         MetricsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(MetricItemViewModel.Group)));
         MetricsView.SortDescriptions.Add(new(nameof(MetricItemViewModel.Order), ListSortDirection.Ascending));
         MetricsView.Filter = item => item is MetricItemViewModel metric && Matches(metric);
+        RefreshList();
     }
 
     private bool Matches(MetricItemViewModel metric) =>
@@ -37,8 +38,18 @@ public partial class SettingsViewModel
              "Enabled" => metric.IsEnabled,
              _ => true
          });
-    partial void OnSearchChanged(string value) => MetricsView?.Refresh();
-    partial void OnAvailabilityChanged(string value) => MetricsView?.Refresh();
+    partial void OnSearchChanged(string value) => RefreshList();
+    partial void OnAvailabilityChanged(string value) => RefreshList();
+
+    private MetricItemViewModel[] _listed = [];
+    // Rebuilding the list drops keyboard focus and closes open menus, so do it only when its rows change.
+    private void RefreshList()
+    {
+        var rows = Metrics.Where(Matches).OrderBy(m => m.Order).ToArray();
+        if (rows.SequenceEqual(_listed)) return;
+        _listed = rows;
+        MetricsView.Refresh();
+    }
 
     public void RefreshMetrics(MetricRuntime? runtime)
     {
@@ -48,7 +59,7 @@ public partial class SettingsViewModel
             metric.Reload();
             if (samples != null && samples.TryGetValue(metric.Id, out var sample)) metric.Update(sample, samples);
         }
-        MetricsView.Refresh();
+        RefreshList();
     }
 
     public void MoveMetric(MetricItemViewModel metric, int direction)

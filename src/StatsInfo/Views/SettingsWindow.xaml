@@ -33,6 +33,7 @@
       <DockPanel>
        <ComboBox DockPanel.Dock="Right" Width="130" ItemsSource="{Binding AvailabilityOptions}"
         SelectedItem="{Binding Availability}" AutomationProperties.Name="Metric availability filter"/>
+       <TextBlock Text="Search" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0"/>
        <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
         AutomationProperties.Name="Search metrics" ToolTip="Search by name, identifier or description"/>
       </DockPanel>
@@ -69,6 +70,8 @@
           HorizontalAlignment="Left" Foreground="{DynamicResource MutedForeground}"/>
          <TextBlock Text="{Binding AvailabilityReason}" TextWrapping="Wrap" FontSize="11" MaxWidth="340"
           HorizontalAlignment="Left" Foreground="{DynamicResource MutedForeground}"/>
+         <TextBlock Text="Overlay label (optional)" FontSize="11" Margin="0,8,0,0"
+          Foreground="{DynamicResource MutedForeground}"/>
          <TextBox Text="{Binding CustomLabel, UpdateSourceTrigger=LostFocus}" Width="170"
           HorizontalAlignment="Left" ToolTip="Optional overlay label" AutomationProperties.Name="Custom metric label"/>
         </StackPanel>

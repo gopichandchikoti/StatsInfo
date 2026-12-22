@@ -39,6 +39,8 @@ public sealed class MetricRuntime : IDisposable
         return interval;
     }
 
+    private double MaxAgeSeconds(string id) => Math.Max(15, ExpectedIntervalSeconds(id) * 3 + 5);
+
     public MetricRuntime(SettingsService settings, IEnumerable<IMetricSource> sources)
     {
         _settings = settings;
@@ -58,8 +60,7 @@ public sealed class MetricRuntime : IDisposable
         return _latest.ToDictionary(p => p.Key, p =>
         {
             if (p.Value.Quality != SampleQuality.Valid) return p.Value;
-            double maxAge = Math.Max(15, ExpectedIntervalSeconds(p.Key) * 3 + 5);
-            return now - p.Value.SampledAt > TimeSpan.FromSeconds(maxAge)
+            return now - p.Value.SampledAt > TimeSpan.FromSeconds(MaxAgeSeconds(p.Key))
                 ? p.Value with { Quality = SampleQuality.Stale, Reason = "Sampling paused or source did not update." }
                 : p.Value;
         });
@@ -134,7 +135,7 @@ public sealed class MetricRuntime : IDisposable
             bool quiet = AlertEngine.IsQuietHour(DateTime.Now.Hour, s.QuietStartHour, s.QuietEndHour);
             AlertEvent? alert;
             lock (_alertGate) alert = Alerts.Evaluate(sample, rule,
-                quiet || s.SuppressAlertsFullscreen && FullscreenActive);
+                quiet || s.SuppressAlertsFullscreen && FullscreenActive, MaxAgeSeconds(sample.Id));
             if (!rule.Enabled || !sample.IsNumeric ||
                 (rule.Comparison == "<=" ? sample.Value >= rule.Clear : sample.Value <= rule.Clear))
                 ActiveAlerts.TryRemove(sample.Id, out _);
@@ -187,12 +188,12 @@ public sealed class MetricRuntime : IDisposable
         _settings.SettingsChanged -= SettingsChanged;
         _cts?.Cancel();
         _historyStore.Save(History, _settings.Settings, true);
-        for (int i = 0; i < _sources.Length; i++)
-        {
-            var source = _sources[i];
-            if (i < _tasks.Length) _ = _tasks[i].ContinueWith(_ => source.Dispose(), TaskScheduler.Default);
-            else source.Dispose();
-        }
+        // Sources save totals and release drivers here, and the process may end as soon as this returns.
+        var released = _sources.Select((source, i) => i < _tasks.Length
+            ? _tasks[i].ContinueWith(_ => source.Dispose(), TaskScheduler.Default)
+            : Task.Run(source.Dispose)).ToArray();
+        try { Task.WaitAll(released, TimeSpan.FromSeconds(2)); }
+        catch (AggregateException) { /* One source failing to close must not block the others or the exit. */ }
         _cts?.Dispose();
     }
 }

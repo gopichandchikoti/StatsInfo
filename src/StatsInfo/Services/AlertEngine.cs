@@ -10,15 +10,20 @@ public sealed class AlertEngine
     {
         public DateTimeOffset? Since;
         public DateTimeOffset? CriticalSince;
+        public DateTimeOffset LastSample = DateTimeOffset.MinValue;
         public DateTimeOffset LastSent = DateTimeOffset.MinValue;
         public string? ActiveSeverity;
     }
     private readonly Dictionary<string, State> _states = new();
     public DateTimeOffset SnoozedUntil { get; set; } = DateTimeOffset.MinValue;
 
-    public AlertEvent? Evaluate(MetricSample sample, AlertRule rule, bool suppressed = false)
+    /// <param name="maxGapSeconds">A longer silence, such as sleep or a pause, restarts the sustained time.</param>
+    public AlertEvent? Evaluate(MetricSample sample, AlertRule rule, bool suppressed = false, double maxGapSeconds = 60)
     {
         if (!_states.TryGetValue(sample.Id, out var state)) _states[sample.Id] = state = new();
+        if (sample.SampledAt - state.LastSample > TimeSpan.FromSeconds(maxGapSeconds))
+            state.Since = state.CriticalSince = null;
+        state.LastSample = sample.SampledAt;
         if (!rule.Enabled || !sample.IsNumeric)
         {
             state.Since = state.CriticalSince = null;
@@ -45,7 +50,8 @@ public sealed class AlertEngine
         if (severity == null && state.Since is { } w && sample.SampledAt - w >= sustained) severity = "Warning";
         if (severity == null || suppressed || sample.SampledAt < SnoozedUntil) return null;
         if (state.ActiveSeverity == severity) return null;
-        if (sample.SampledAt - state.LastSent < TimeSpan.FromSeconds(rule.CooldownSeconds)) return null;
+        bool escalated = severity == "Critical" && state.ActiveSeverity == "Warning";
+        if (!escalated && sample.SampledAt - state.LastSent < TimeSpan.FromSeconds(rule.CooldownSeconds)) return null;
         state.LastSent = sample.SampledAt;
         state.ActiveSeverity = severity;
         return new(sample.Id, severity, value, sample.Unit, sample.SampledAt);

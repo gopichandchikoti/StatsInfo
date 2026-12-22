@@ -21,11 +21,13 @@ public static class SettingsValidation
         try { _ = ColorConverter.ConvertFromString(s.AccentColor); }
         catch (Exception ex) when (ex is FormatException or NotSupportedException or ArgumentException)
         { return "Enter a valid accent color, such as #3B82F6."; }
-        foreach (var rule in s.Alerts.Where(a => a.Enabled))
+        foreach (var rule in s.Alerts)
         {
-            if (!MetricRegistry.ById.ContainsKey(rule.MetricId) ||
-                !double.IsFinite(rule.Warning) || !double.IsFinite(rule.Critical) || !double.IsFinite(rule.Clear))
+            // Settings files cannot hold NaN or infinity, so this applies to switched-off rules too.
+            if (!double.IsFinite(rule.Warning) || !double.IsFinite(rule.Critical) || !double.IsFinite(rule.Clear) ||
+                rule.Enabled && !MetricRegistry.ById.ContainsKey(rule.MetricId))
                 return "Alert thresholds must be finite numbers for a registered metric.";
+            if (!rule.Enabled) continue;
             bool ordered = rule.Comparison == "<=" ? rule.Critical <= rule.Warning && rule.Clear > rule.Warning
                 : rule.Critical >= rule.Warning && rule.Clear < rule.Warning;
             if (!ordered) return "Alert clear threshold must be outside warning; critical must be more severe than warning.";
