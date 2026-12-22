@@ -23,4 +23,16 @@ public class SingleInstanceTests
         using var restarted = new SingleInstance(profile);
         Assert.True(restarted.IsFirst);
     }
+
+    [Fact]
+    public void ClosingAndReopeningAtOnce_NeverMistakesTheClosedCopyForARunningOne()
+    {
+        string profile = $@"C:\{Guid.NewGuid():N}\settings.json";
+        for (int i = 0; i < 500; i++)
+        {
+            using var copy = new SingleInstance(profile);
+            Assert.True(copy.IsFirst, $"Launch {i + 1} thought another copy was running.");
+            copy.OnAnotherLaunch(() => { });
+        }
+    }
 }

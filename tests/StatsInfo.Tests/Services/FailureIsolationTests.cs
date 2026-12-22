@@ -24,13 +24,15 @@ public sealed class FailureIsolationTests : IDisposable
     }
 
     [Fact]
-    public async Task SettingsHeldBrieflyByAnotherProgram_AreStillLoadedAtStartUp()
+    public void SettingsHeldBrieflyByAnotherProgram_AreStillLoadedAtStartUp()
     {
         new SettingsService(SettingsPath).SaveSettings(new AppSettings { Theme = "Light" });
         var held = new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () => { await Task.Delay(120); held.Dispose(); });
+        // A thread of its own: a busy thread pool could hold the file longer than any backup tool would.
+        var release = new Thread(() => { Thread.Sleep(120); held.Dispose(); });
+        release.Start();
         var service = new SettingsService(SettingsPath);
-        await release;
+        release.Join();
         Assert.Equal("Light", service.Settings.Theme);
     }
 
