@@ -12,6 +12,8 @@ StatsInfo was built to answer everyday questions such as "Is my CPU busy?", "How
 
 Requires **64-bit Windows 10 or Windows 11**. The installer includes the .NET runtime. Download `StatsInfo-Setup.exe`, run the setup wizard, then open StatsInfo from the Start Menu. For portable use, extract the ZIP and run `StatsInfo.exe` from the extracted folder. StatsInfo is a Windows desktop application; an Android APK is not provided.
 
+Releases made after 2.1.4 also include `SHA256SUMS.txt`; compare it with `Get-FileHash StatsInfo-Setup.exe`. The files are not code-signed, so Windows SmartScreen may ask before running them.
+
 To upgrade, exit the running overlay from its close button or tray menu, then run the latest installer. Preferences are retained. To uninstall, use Windows **Settings → Apps → Installed apps**.
 
 ## What it does
@@ -48,7 +50,9 @@ Click **⚙** to open Settings. Metric visibility saves immediately; use **Apply
 
 Right-click a metric to view its history. The tray menu can show or hide the overlay, pause monitoring, open Settings, or exit. Defaults: **Ctrl+Shift+F11** shows/hides the overlay; **Ctrl+Shift+F10** recovers its position and disables click-through. Hotkey conflicts are reported in Settings.
 
-Settings are stored in `%APPDATA%\StatsInfo\settings.json`. The app preserves existing preferences when upgrading. When many metrics cannot fit within the selected monitor's work area, scrolling keeps them reachable.
+Starting StatsInfo while it is already running shows the running copy and its Settings, which also brings back an overlay hidden to the tray.
+
+Settings are stored in `%APPDATA%\StatsInfo\settings.json`. If that file cannot be read, StatsInfo starts with defaults and keeps the old file beside it as `settings.json.unread-<date>.bak`. The app preserves existing preferences when upgrading. When many metrics cannot fit within the selected monitor's work area, scrolling keeps them reachable.
 
 ## Temperature sensors
 
@@ -56,7 +60,7 @@ CPU and GPU usage work out of the box. Temperatures, power and fan speeds need h
 
 ## Build and run from source
 
-Install the .NET 8 SDK on Windows, then run from the repository root:
+Install the .NET 10 SDK on Windows, then run from the repository root:
 
 ```powershell
 dotnet restore StatsInfo.sln
@@ -78,6 +82,6 @@ Add `-ProfilePath artifacts/qa/my-profile/settings.json` for isolated preference
 dotnet test StatsInfo.sln -c Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:Threshold=90 /p:ThresholdType=line /p:ThresholdStat=total
 ```
 
-CI runs the tests and requires at least 90% line coverage. Version tags such as `v2.1.4` build a self-contained Windows app and Inno Setup installer. Before publishing downloads, the release workflow launches the packaged executable with isolated settings, checks Settings open/reopen and responsive sizing, and keeps screenshots and a verification receipt as workflow artifacts. Pushing source changes alone does not replace an existing release download.
+CI runs the tests, requires at least 90% line coverage and refuses packages with known vulnerabilities. Version tags such as `v2.2.0` build a self-contained Windows app and Inno Setup installer. Before publishing downloads, the release workflow launches the packaged executable with isolated settings, checks Settings open/reopen and responsive sizing, and keeps screenshots and a verification receipt as workflow artifacts. Pushing source changes alone does not replace an existing release download.
 
 Build details, data flow, source coverage, configuration, and release verification are documented in [docs/architecture.md](docs/architecture.md). Third-party license information is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

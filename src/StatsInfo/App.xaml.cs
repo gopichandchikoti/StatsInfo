@@ -1,6 +1,7 @@
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using StatsInfo.Helpers;
 using StatsInfo.Services;
 using StatsInfo.ViewModels;
 using StatsInfo.Views;
@@ -10,21 +11,25 @@ namespace StatsInfo;
 public partial class App : Application
 {
     private IHost? _host;
+    private SingleInstance? _instance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
+        string? settingsPath = null;
+        int option = Array.IndexOf(e.Args, "--settings");
+        if (option >= 0 && option + 1 < e.Args.Length) settingsPath = e.Args[option + 1];
+        int smoke = Array.IndexOf(e.Args, "--smoke-test");
+        if (smoke >= 0 && smoke + 1 < e.Args.Length)
+            settingsPath = System.IO.Path.Combine(e.Args[smoke + 1], "settings.json");
+        _instance = new SingleInstance(settingsPath == null ? "default" : System.IO.Path.GetFullPath(settingsPath));
+        if (!_instance.IsFirst) { Shutdown(0); return; }
+
         _host = Host.CreateDefaultBuilder()
             .ConfigureServices((_, services) =>
             {
                 // Services & Collectors
-                string? settingsPath = null;
-                int option = Array.IndexOf(e.Args, "--settings");
-                if (option >= 0 && option + 1 < e.Args.Length) settingsPath = e.Args[option + 1];
-                int smoke = Array.IndexOf(e.Args, "--smoke-test");
-                if (smoke >= 0 && smoke + 1 < e.Args.Length)
-                    settingsPath = System.IO.Path.Combine(e.Args[smoke + 1], "settings.json");
                 services.AddSingleton(new SettingsService(settingsPath));
                 services.AddSingleton(sp =>
                 {
@@ -57,6 +62,7 @@ public partial class App : Application
         // Show overlay window
         var mainWindow = _host.Services.GetRequiredService<MainWindow>();
         mainWindow.Show();
+        _instance.OnAnotherLaunch(() => Dispatcher.BeginInvoke(mainWindow.ShowAgain));
         int smokeOption = Array.IndexOf(e.Args, "--smoke-test");
         if (smokeOption >= 0 && smokeOption + 1 < e.Args.Length)
         {
@@ -138,6 +144,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _instance?.Dispose(); // Released first, so the app can be restarted while this copy finishes saving.
         _host?.Dispose();
         base.OnExit(e);
     }

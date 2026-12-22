@@ -1,12 +1,12 @@
 # Third-party notices
 
-StatsInfo retains its existing .NET 8/WPF dependency stack. This preview is unsigned.
+StatsInfo retains its .NET 10/WPF dependency stack. This preview is unsigned.
 
 | Dependency | License / upstream source |
 | --- | --- |
 | LibreHardwareMonitorLib 0.9.6 | Mozilla Public License 2.0; https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6 |
-| CommunityToolkit.Mvvm 8.2.2 | MIT; https://github.com/CommunityToolkit/dotnet |
-| Microsoft.Extensions and System.Text.Json | MIT; https://github.com/dotnet/runtime |
+| CommunityToolkit.Mvvm 8.4.2 | MIT; https://github.com/CommunityToolkit/dotnet |
+| .NET runtime and Microsoft.Extensions 10.0.16 | MIT; https://github.com/dotnet/runtime |
 | Hardcodet.NotifyIcon.Wpf 1.1.0 | Code Project Open License 1.02; see package license metadata and https://github.com/hardcodet/wpf-notifyicon |
 
 LibreHardwareMonitor is distributed as an unmodified library. Its source and third-party notices are

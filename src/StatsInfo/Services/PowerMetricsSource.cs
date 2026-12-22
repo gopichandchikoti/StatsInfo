@@ -27,21 +27,27 @@ public sealed class PowerMetricsSource : IMetricSource
             ? MetricSample.Number("battery.percent", power.BatteryLifePercent, "GetSystemPowerStatus")
             : MetricSample.Missing("battery.percent", "No battery detected or charge is unknown."));
         if (requested.Contains("battery.discharge.rate") || requested.Contains("battery.health"))
-            ReadBattery(result, hasBattery);
+            result.AddRange(BatteryDetails(hasBattery));
         return Task.FromResult<IReadOnlyList<MetricSample>>(result);
     }
 
-    private static void ReadBattery(List<MetricSample> result, bool hasBattery)
+    public static IReadOnlyList<MetricSample> BatteryDetails(bool hasBattery,
+        Func<string, string, List<ManagementObject>>? query = null)
     {
         if (!hasBattery)
+            return [MetricSample.Missing("battery.health", "No battery detected."),
+                MetricSample.Missing("battery.discharge.rate", "No battery detected.")];
+        // Many laptop drivers refuse some of these classes; uptime and charge must not disappear with them.
+        List<ManagementObject> Read(string type, string fields)
         {
-            result.Add(MetricSample.Missing("battery.health", "No battery detected."));
-            result.Add(MetricSample.Missing("battery.discharge.rate", "No battery detected."));
-            return;
+            try { return (query ?? Query)(type, fields); }
+            catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or COMException)
+            { return []; }
         }
-        var statuses = Query("BatteryStatus", "InstanceName,Discharging,Charging,DischargeRate,ChargeRate");
-        var full = Query("BatteryFullChargedCapacity", "InstanceName,FullChargedCapacity");
-        var design = Query("BatteryStaticData", "InstanceName,DesignedCapacity");
+        var result = new List<MetricSample>();
+        var statuses = Read("BatteryStatus", "InstanceName,Discharging,Charging,DischargeRate,ChargeRate");
+        var full = Read("BatteryFullChargedCapacity", "InstanceName,FullChargedCapacity");
+        var design = Read("BatteryStaticData", "InstanceName,DesignedCapacity");
         var status = statuses.FirstOrDefault();
         double? rate = null;
         if (status != null && Convert.ToBoolean(status["Discharging"])) rate = ValidCapacity(status["DischargeRate"]);
@@ -55,6 +61,7 @@ public sealed class PowerMetricsSource : IMetricSource
             ? MetricSample.Number("battery.health", 100 * f.Value / d.Value, "WMI full-charge/design capacity estimate")
             : MetricSample.Missing("battery.health", "Matching design/full-charge capacities were not exposed."));
         foreach (var item in statuses.Concat(full).Concat(design)) item.Dispose();
+        return result;
     }
 
     private static double? ValidCapacity(object? value)

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -13,6 +15,7 @@ public partial class SettingsWindow : Window
     private readonly MetricRuntime? _runtime;
     private readonly ISettingsDialogs _dialogs;
     private AppSettings _draft;
+    private JsonObject _draftStart; // The settings the draft was copied from, to tell which fields were edited.
     private readonly List<StackPanel> _draftPanels = new();
     private readonly DispatcherTimer _timer;
     private readonly Dictionary<string, TextBox> _categoryEditors = new();
@@ -30,7 +33,8 @@ public partial class SettingsWindow : Window
         _viewModel = viewModel;
         _runtime = runtime;
         _dialogs = dialogs ?? new SettingsDialogs();
-        _draft = CloneSettings(viewModel.Service.Settings);
+        _draftStart = ToJson(viewModel.Service.Settings);
+        _draft = _draftStart.Deserialize<AppSettings>()!;
         DataContext = viewModel;
         BuildPanels();
         // Subscribe only after construction succeeds, so a failed optional discovery cannot retain this window.
@@ -99,20 +103,22 @@ public partial class SettingsWindow : Window
         {
             if (!int.TryParse(pair.Value.Text, out var interval) || interval < 500 || interval > 60000)
             { SaveState.Text = $"{pair.Key}: enter 500–60000 ms."; return; }
-            _draft.CategoryIntervals[pair.Key] = interval;
+            // A category that shows the default follows it; storing it would freeze the old default.
+            if (interval == _draft.UpdateIntervalMs || interval == _viewModel.Service.Settings.UpdateIntervalMs)
+                _draft.CategoryIntervals.Remove(pair.Key);
+            else _draft.CategoryIntervals[pair.Key] = interval;
         }
         var error = SettingsValidation.Validate(_draft);
         if (error != null) { SaveState.Text = error; return; }
         var current = _viewModel.Service.Settings;
-        _draft.OverlayWidth = _draft.Layout == current.Layout ? current.OverlayWidth : 0;
-        _draft.OverlayHeight = _draft.Layout == current.Layout ? current.OverlayHeight : 0;
-        _draft.Metrics = current.Metrics;
-        _draft.SavedCustomVisibility = current.SavedCustomVisibility;
-        _draft.Preset = current.Preset;
-        foreach (var d in MetricRegistry.All) MetricSettings.SetVisible(_draft, d.Id, current.Metrics[d.Id].Visible);
+        bool layoutChanged = _draft.Layout != current.Layout;
+        _draft = MergeEdits(current);
+        if (layoutChanged) _draft.OverlayWidth = _draft.OverlayHeight = 0;
         _viewModel.Service.SaveSettings(_draft);
-        _draft = CloneSettings(_viewModel.Service.Settings);
+        _draftStart = ToJson(_viewModel.Service.Settings);
+        _draft = _draftStart.Deserialize<AppSettings>()!;
         foreach (var panel in _draftPanels) panel.DataContext = _draft;
+        foreach (var pair in _categoryEditors) pair.Value.Text = CategoryInterval(pair.Key);
         SelectAlert();
         ThemeService.Apply(this, _viewModel.Service.Settings);
         string? shellError = Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault()?.ShellError;
@@ -125,8 +131,19 @@ public partial class SettingsWindow : Window
         return LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().Any(HasValidationError);
     }
 
-    private static AppSettings CloneSettings(AppSettings settings) =>
-        System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
+    /// <summary>Fields edited here win; anything else keeps changes made on the overlay, tray or metric list.</summary>
+    private AppSettings MergeEdits(AppSettings current)
+    {
+        var merged = ToJson(current);
+        foreach (var field in ToJson(_draft))
+            if (!JsonNode.DeepEquals(field.Value, _draftStart[field.Key])) merged[field.Key] = field.Value?.DeepClone();
+        return merged.Deserialize<AppSettings>()!;
+    }
+
+    private static JsonObject ToJson(AppSettings settings) => JsonSerializer.SerializeToNode(settings)!.AsObject();
+
+    private string CategoryInterval(string category) =>
+        _draft.CategoryIntervals.GetValueOrDefault(category, _draft.UpdateIntervalMs).ToString();
 
     public void CaptureSections(string directory)
     {

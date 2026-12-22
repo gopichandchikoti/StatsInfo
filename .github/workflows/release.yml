@@ -6,21 +6,28 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  publish:
+  build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: '8.0.x'
+          persist-credentials: false
 
-      - name: Install Inno Setup
-        run: choco install innosetup --yes --no-progress
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Install Inno Setup when the runner does not include it
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup --version 6.7.1 --yes --no-progress
+          }
 
       - name: Test
         run: dotnet test StatsInfo.sln --configuration Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:Threshold=90 /p:ThresholdType=line /p:ThresholdStat=total
@@ -54,16 +61,46 @@ jobs:
 
       - name: Keep package verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packaged-app-verification
           path: artifacts/qa/release-smoke
 
       - name: Package portable download
         shell: pwsh
-        run: Compress-Archive -Path artifacts\publish\win-x64\* -DestinationPath artifacts\installer\StatsInfo-Portable-win-x64.zip
+        run: |
+          Compress-Archive -Path artifacts\publish\win-x64\* -DestinationPath artifacts\installer\StatsInfo-Portable-win-x64.zip
+          Set-Location artifacts\installer
+          Get-FileHash StatsInfo-Setup.exe, StatsInfo-Portable-win-x64.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content SHA256SUMS.txt -Encoding ascii
+
+      - name: Hand the verified files to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          if-no-files-found: error
+          path: |
+            artifacts/installer/StatsInfo-Setup.exe
+            artifacts/installer/StatsInfo-Portable-win-x64.zip
+            artifacts/installer/SHA256SUMS.txt
+
+  # Only this job can write to the repository, and it runs no project code.
+  publish:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" artifacts\installer\StatsInfo-Setup.exe artifacts\installer\StatsInfo-Portable-win-x64.zip --title "StatsInfo $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        shell: pwsh
+        run: gh release create "$env:GITHUB_REF_NAME" release\StatsInfo-Setup.exe release\StatsInfo-Portable-win-x64.zip release\SHA256SUMS.txt --verify-tag --title "StatsInfo $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes

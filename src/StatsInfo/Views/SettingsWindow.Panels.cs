@@ -64,15 +64,15 @@ public partial class SettingsWindow
         p.Check("Low-impact mode (at least 3 seconds per category)", "LowImpactMode");
         p.Check("Auto-pause on battery", "AutoPauseOnBattery");
         p.Hint("Only metrics required by visibility, alerts, diagnostics or an open history view are sampled. " +
-            "Changing visibility never disables an alert. Category intervals are milliseconds.");
+            "Changing visibility never disables an alert. Category intervals are milliseconds; " +
+            "a category that shows the default interval follows it when the default changes.");
         foreach (string category in new[] { "CPU", "Memory", "GPU", "Storage", "Network", "System/Cooling",
             "Process", "Display/Gaming", "Sensors", "FPS" })
         {
             p.Label(category);
             var input = new TextBox
             {
-                Text = _draft.CategoryIntervals
-                .GetValueOrDefault(category, _draft.UpdateIntervalMs).ToString()
+                Text = CategoryInterval(category)
             };
             SettingsPanelBuilder.Name(input, $"{category} interval");
             p.Panel.Children.Add(input);

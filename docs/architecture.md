@@ -10,7 +10,7 @@ The main surface is a transparent, optionally always-on-top WPF window. A separa
 
 | Area | Implementation and reason |
 | --- | --- |
-| Runtime/UI | C# and .NET 8 WPF for native windows, bindings, transparent rendering, DPI-aware layout and Windows API access |
+| Runtime/UI | C# and .NET 10 (long-term support until November 2028) WPF for native windows, bindings, transparent rendering, DPI-aware layout and Windows API access |
 | View models | CommunityToolkit.Mvvm for observable properties and commands |
 | Composition | Microsoft.Extensions.Hosting and dependency injection in `App.xaml.cs` |
 | Windows integration | Read-only performance counters, Win32, DXGI, DisplayConfig, WLAN, power and process APIs |
@@ -39,6 +39,8 @@ MetricRegistry → demand selection → IMetricSource.ReadAsync
               overlay and settings
 ```
 
+`SingleInstance` allows one copy per settings file. A second launch signals the running copy to show itself and exits; an isolated `--settings` profile can still run beside it.
+
 Startup reads and normalizes settings, constructs sources, starts background sampling, and shows the overlay. Settings opens on demand and reuses the existing window until it closes. The UI refreshes snapshots on its dispatcher, rather than performing sensor reads on the UI thread.
 
 `MetricRegistry` defines 70 stable metric identifiers, labels, groups, units, defaults and presets. `MetricSample` carries nullable numeric, text or structured values, canonical units, a timestamp, source, quality and an explanation. Missing readings remain N/A/Unknown; they are never fabricated as zero. Valid readings that exceed their expected update age become stale.
@@ -47,9 +49,9 @@ The legacy `IMetricCollector`, `MetricSnapshot`, and `SamplingCoordinator` contr
 
 ## Sampling and failure isolation
 
-Each source has an independent cancellable loop. Demand comes from visible metrics, enabled alerts, diagnostics, and open history views. Hidden metrics can still be sampled when an alert or history view needs them. Category-specific intervals override the default; low-impact mode uses at least three seconds per category.
+Each source has an independent cancellable loop. Demand comes from visible metrics, enabled alerts, diagnostics, and open history views. Hidden metrics can still be sampled when an alert or history view needs them. Category-specific intervals override the default, and a category that shows the default follows it; low-impact mode uses at least three seconds per category.
 
-Source reads run in background tasks. A five-second timeout produces an explicit error quality and retains the pending task, preventing overlapping reads against the same source. A source failure does not stop other sources. Pausing stops new polling and active frame capture; cancellation and disposal release resources. Network rates use monotonic counter deltas and reject resets and invalid gaps.
+Source reads run in background tasks. A five-second timeout produces an explicit error quality and retains the pending task, preventing overlapping reads against the same source. A source failure does not stop other sources, and a missing disk, volume or battery detail affects only its own metric. Pausing stops new polling and active frame capture; cancellation and disposal release resources. Closing waits up to two seconds for sources to save totals and release drivers. Network rates use monotonic counter deltas and reject resets and invalid gaps.
 
 Optional hardware choices in Settings use `OptionalDiscovery`: an inaccessible adapter, missing disk performance category, denied access, or unavailable volume leaves fallback choices and an explanatory hint. Optional discovery must not take down Settings. Expected Windows/resource construction failures are reported while the overlay remains running.
 
@@ -67,9 +69,9 @@ Metric-area dragging saves custom placement and per-monitor positions. Anchors c
 
 ## Settings and compatibility
 
-The default path is `%APPDATA%\StatsInfo\settings.json`; `--settings <path>` selects an isolated profile. Settings use schema 2. Legacy visibility booleans migrate into catalog preferences without enabling newly introduced metrics. Appearance, monitor placement and unknown root JSON properties are retained. First save keeps `settings.json.pre-v2.bak`. Writes replace a temporary file; corrupt originals are retained with a visible read error.
+The default path is `%APPDATA%\StatsInfo\settings.json`; `--settings <path>` selects an isolated profile. Settings use schema 2. Legacy visibility booleans migrate into catalog preferences without enabling newly introduced metrics. Appearance, monitor placement and unknown root JSON properties are retained. First save keeps `settings.json.pre-v2.bak`. Writes replace a temporary file; a file that is briefly locked at startup is retried. An original that cannot be read is reported and copied to `settings.json.unread-<date>.bak` before the next save.
 
-Visibility, order, labels, units, rounding and sparklines save immediately. Appearance and sampling controls edit a detached draft until Apply. Validation rejects invalid fields before saving. Applying merges the current metric selection and resize dimensions, preventing stale Settings state from reverting them. Presets preserve Custom visibility for restoration and retain unrelated configuration.
+Visibility, order, labels, units, rounding and sparklines save immediately. Appearance and sampling controls edit a detached draft until Apply. Validation rejects invalid fields before saving. Applying writes only the fields edited in the window, so changes made meanwhile on the overlay, tray or metric list are kept. Presets preserve Custom visibility for restoration and retain unrelated configuration.
 
 The eight Settings sections are Visible Metrics, Overlay & Appearance, Sampling & Performance, Alerts, Network & FPS, History & Export, Hardware & Diagnostics, and General. Unsupported metrics remain selectable and explain availability.
 
@@ -96,13 +98,13 @@ PresentMon lifecycle/parsing are checked with a synthetic test-only producer. Ac
 
 History defaults to 60 seconds and supports up to one hour, with at most 7,200 samples per metric. Invalid/unavailable samples remain graph gaps. Each open history window maintains its sampling dependency. CSV/JSON exports include source/quality metadata and are saved only to a chosen destination.
 
-Persistence is opt-in: daily snapshots are bounded to 20,000 samples/32 MiB, retained for 1–30 days. Alert rules use canonical units with sustained duration, warning/critical thresholds, hysteresis, cooldown, quiet hours and snoozing. Errors never count as valid threshold samples. Delivery supports overlay highlighting, tray balloons and optional sound. Alert logs rotate at 2 MiB and contain metric/threshold/value/time fields.
+Persistence is opt-in: daily snapshots are bounded to 20,000 samples/32 MiB, retained for 1–30 days. Alert rules use canonical units with sustained duration, warning/critical thresholds, hysteresis, cooldown, quiet hours and snoozing. A warning that becomes critical is sent despite the cooldown, and a gap in sampling such as sleep restarts the sustained time. Errors never count as valid threshold samples. Delivery supports overlay highlighting, tray balloons and optional sound. Alert logs rotate at 2 MiB and contain metric/threshold/value/time fields.
 
 The app has no telemetry or cloud account. Process names can appear in explicitly enabled process metrics and persisted history. Sensor access may load the library's bundled kernel driver and requires explicit opt-in. Windows access denial is reported; the app does not change Windows permissions or automatically elevate.
 
 ## Building, verifying and distributing
 
-Use .NET 8 SDK on Windows. `global.json` selects the 8.0.4xx SDK feature band, including installed patches, so hosted runners use the same SDK as local verification. `tools/run-local.ps1` builds Release and launches Settings, or just the overlay with `-OverlayOnly`. `-ProfilePath` isolates preferences; `-VerifyDirectory` captures running windows, metrics and a short overhead sample. It supports `%LOCALAPPDATA%\dotnet` when PATH points to an older runtime.
+Use .NET 10 SDK on Windows. `global.json` selects the 10.0.4xx SDK feature band, including installed patches, so hosted runners use the same SDK as local verification. `tools/run-local.ps1` builds Release and launches Settings, or just the overlay with `-OverlayOnly`. `-ProfilePath` isolates preferences; `-VerifyDirectory` captures running windows, metrics and a short overhead sample. It supports `%LOCALAPPDATA%\dotnet` when PATH points to an older runtime.
 
 ```powershell
 dotnet test StatsInfo.sln -c Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:Threshold=90 /p:ThresholdType=line /p:ThresholdStat=total
@@ -112,7 +114,7 @@ ISCC.exe installer/StatsInfo.iss
 
 Publish outputs include the executable and third-party notices. The installer retains the per-user application identity and settings, creates shortcuts and provides uninstall support. The stable asset is `StatsInfo-Setup.exe`; a versioned local installer identifies the build. The portable release ZIP includes notices.
 
-The release workflow runs on semantic version tags, tests with a 90% line-coverage gate, publishes the single-file executable, compiles the installer and runs the published executable with `--smoke-test <directory>`. This mode uses its own settings, opens/reopens Settings, checks its embedded icon, verifies wide/stacked/CPU-only sizing, writes screenshots and a JSON receipt, and exits. Failed/timed-out verification blocks publishing. CI retains the evidence as an artifact.
+The release workflow runs on semantic version tags, tests with a 90% line-coverage gate, publishes the single-file executable, compiles the installer, writes SHA-256 checksums and runs the published executable with `--smoke-test <directory>`. This mode uses its own settings, opens/reopens Settings, checks its embedded icon, verifies wide/stacked/CPU-only sizing, writes screenshots and a JSON receipt, and exits. Failed/timed-out verification blocks publishing. The build has read-only access; a separate job that runs no project code publishes the verified files. This two-job form has not yet run on a tag. CI retains the evidence as an artifact.
 
 The README installer URL follows the latest published release; a source push alone does not update it. The original v1.0.1 download used older Settings XAML with a relative icon path. The current absolute embedded pack URI is checked in WPF tests and the published application. The packaged smoke check also guards against duplicate Settings windows before WPF completes loading.
 
